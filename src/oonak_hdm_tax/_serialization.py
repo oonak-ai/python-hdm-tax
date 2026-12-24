@@ -29,7 +29,7 @@ from .types import (
     RefundRequest,
 )
 
-USER_AGENT = "OonaTools-Python-HdmTax/1.0.1"
+USER_AGENT = "OonaTools-Python-HdmTax/1.0.2"
 DEFAULT_BASE_URL = "https://hdm.tax"
 
 _CONTROL_CHARS_RE = re.compile(r"[\r\n\0]")
