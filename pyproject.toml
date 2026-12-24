@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "oonak-hdm-tax"
-version = "1.0.0"
-description = "Typed sync & async Python SDK for HDM.TAX — Armenian SRC (ՊԵԿ) electronic fiscal receipts (e-HDM), refunds, status checks, and testing fakes."
+version = "1.0.1"
+description = "Typed sync & async Python SDK for HDM.TAX - Armenian SRC (PEK) electronic fiscal receipts (e-HDM), refunds, status checks, and testing fakes."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
   { name = "Oonak / Future Systems LLC", email = "hello@oonak.ai" },
@@ -30,7 +31,6 @@ keywords = [
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
