@@ -70,8 +70,8 @@ class ReceiptItem:
 class ReceiptRequest:
     """Request payload for printing an HDM.TAX fiscal receipt."""
 
-    unique_code: str
-    items: tuple[ReceiptItem, ...]
+    unique_code: str = ""
+    items: tuple[ReceiptItem, ...] = ()
     cash_amount: float = 0.0
     card_amount: float = 0.0
     pre_payment_amount: float = 0.0
@@ -83,6 +83,7 @@ class ReceiptRequest:
     additional_discount: float | None = None
     additional_discount_type: int | None = None
     emarks: tuple[str, ...] = ()
+    idempotency_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,12 +100,13 @@ class RefundRequest:
 
     receipt_id: int | str
     return_item_list: tuple[RefundItem, ...]
-    unique_code: str
+    unique_code: str = ""
     cash_amount_for_return: float = 0.0
     card_amount_for_return: float = 0.0
     pre_payment_amount_for_return: float = 0.0
     emarks: tuple[str, ...] = ()
     language: HdmLanguage | HdmLanguageLiteral | None = None
+    idempotency_key: str | None = None
 
 
 @dataclass(frozen=True)

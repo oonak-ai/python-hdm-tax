@@ -22,7 +22,7 @@ _SECRET_KEYS: frozenset[str] = frozenset(
 )
 
 _HEADER_SECRET_RE = re.compile(
-    r"(X-Api-Token|Authorization)\s*[:=]\s*([^\s,;\"']+)",
+    r"(X-Api-Token|Authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token|ApiKey)\s+)?([^\s,;\"']+)",
     re.IGNORECASE,
 )
 

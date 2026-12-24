@@ -6,6 +6,7 @@ from collections import deque
 
 from ._serialization import (
     normalize_environment,
+    normalize_language,
     serialize_receipt_request,
     serialize_refund_request,
 )
@@ -36,11 +37,35 @@ class FakeHdmTaxClient:
         self._next_id = 1000
         self._stored: dict[int, ReceiptResponse] = {}
 
+    def close(self) -> None:
+        """No-op close for drop-in parity with `HdmTaxClient`."""
+
+    def __enter__(self) -> FakeHdmTaxClient:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def for_environment(
+        self,
+        environment: HdmEnvironment | HdmEnvironmentLiteral,
+    ) -> FakeHdmTaxClient:
+        """Return a view of this fake targeting `environment` while sharing recorded state."""
+        derived = FakeHdmTaxClient(environment=environment)
+        derived.printed_requests = self.printed_requests
+        derived.refund_requests = self.refund_requests
+        derived.fetched_ids = self.fetched_ids
+        derived._queued_responses = self._queued_responses
+        derived._stored = self._stored
+        derived._next_id = self._next_id
+        return derived
+
     def queue_response(self, response: ReceiptResponse) -> None:
         """Enqueue a custom response to be returned by the next print/refund/get call."""
         self._queued_responses.append(response)
 
     def print_receipt(self, request: ReceiptRequest) -> ReceiptResponse:
+        normalize_language(request.language)
         serialize_receipt_request(request)
         self.printed_requests.append(request)
         if self._queued_responses:
@@ -65,6 +90,7 @@ class FakeHdmTaxClient:
         return response
 
     def refund(self, request: RefundRequest) -> ReceiptResponse:
+        normalize_language(request.language)
         serialize_refund_request(request)
         self.refund_requests.append(request)
         if self._queued_responses:

@@ -29,13 +29,14 @@ from .types import (
     RefundRequest,
 )
 
-USER_AGENT = "OonaTools-Python-HdmTax/1.0.2"
+USER_AGENT = "OonaTools-Python-HdmTax/1.0.3"
 DEFAULT_BASE_URL = "https://hdm.tax"
 
-_CONTROL_CHARS_RE = re.compile(r"[\r\n\0]")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 _DIGITS_RE = re.compile(r"^\d+$")
 _NEG_DIGITS_RE = re.compile(r"^-\d+$")
 _SAFE_RECEIPT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SAFE_PATH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def normalize_environment(env: HdmEnvironment | str | None) -> HdmEnvironment:
@@ -150,9 +151,25 @@ def build_endpoint_url(
     allow_insecure_http: bool,
     secrets: Iterable[str] = (),
 ) -> str:
-    if ".." in path or _CONTROL_CHARS_RE.search(path):
+    if (
+        not path
+        or ".." in path
+        or "\\" in path
+        or "?" in path
+        or "#" in path
+        or "%" in path
+        or _CONTROL_CHARS_RE.search(path)
+    ):
         raise HdmTaxError.validation(
-            "Endpoint path contains invalid traversal or control characters."
+            "Endpoint path contains invalid traversal, query/fragment, or control characters."
+        )
+    stripped = path.lstrip("/")
+    segments = stripped.split("/") if stripped else []
+    if not segments or any(
+        seg in ("", ".", "..") or not _SAFE_PATH_SEGMENT_RE.match(seg) for seg in segments
+    ):
+        raise HdmTaxError.validation(
+            "Endpoint path contains invalid path segments."
         )
     assert_valid_base_url(
         base_url,
@@ -160,7 +177,20 @@ def build_endpoint_url(
         allow_insecure_http=allow_insecure_http,
         secrets=secrets,
     )
-    return f"{base_url}{path_prefix_for(environment)}/{path.lstrip('/')}"
+    return f"{base_url}{path_prefix_for(environment)}/{stripped}"
+
+
+def normalize_idempotency_key(key: str | None) -> str | None:
+    if key is None:
+        return None
+    if _CONTROL_CHARS_RE.search(key):
+        raise HdmTaxError.validation("Idempotency-Key contains invalid control characters.")
+    trimmed = key.strip()
+    if not trimmed:
+        return None
+    if len(trimmed) > 255:
+        raise HdmTaxError.validation("Idempotency-Key must be at most 255 characters long.")
+    return trimmed
 
 
 def build_headers(
@@ -168,6 +198,7 @@ def build_headers(
     language: HdmLanguage | None,
     *,
     has_json_body: bool,
+    idempotency_key: str | None = None,
 ) -> dict[str, str]:
     headers: dict[str, str] = {
         "X-Api-Token": token,
@@ -178,6 +209,8 @@ def build_headers(
         headers["Content-Type"] = "application/json"
     if language is not None:
         headers["X-Language"] = language.value
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
     return headers
 
 
@@ -325,7 +358,12 @@ def serialize_receipt_request(request: ReceiptRequest) -> dict[str, Any]:
                 "Receipt fixed additional_discount must be less than the net sum of items."
             )
 
-    unique_code = validate_unique_code(request.unique_code)
+    idempotency_key = normalize_idempotency_key(request.idempotency_key)
+    unique_code = (
+        validate_unique_code(request.unique_code)
+        if request.unique_code.strip() or idempotency_key is None
+        else None
+    )
     partner_tin = validate_partner_tin(request.partner_tin)
     emarks = validate_emarks(request.emarks)
 
@@ -336,9 +374,10 @@ def serialize_receipt_request(request: ReceiptRequest) -> dict[str, Any]:
         "cashAmount": cash_amount,
         "partialAmount": partial_amount,
         "prePaymentAmount": pre_payment_amount,
-        "uniqueCode": unique_code,
         "items": [item_payload for item_payload, _ in serialized_items],
     }
+    if unique_code is not None:
+        payload["uniqueCode"] = unique_code
     if additional_discount is not None and additional_discount_type is not None:
         payload["additionalDiscount"] = additional_discount
         payload["additionalDiscountType"] = additional_discount_type
@@ -406,7 +445,12 @@ def serialize_refund_request(request: RefundRequest) -> dict[str, Any]:
     if round_money(cash_return + card_return + prepay_return) <= 0:
         raise HdmTaxError.validation("Total refund amount must be greater than zero.")
 
-    unique_code = validate_unique_code(request.unique_code)
+    idempotency_key = normalize_idempotency_key(request.idempotency_key)
+    unique_code = (
+        validate_unique_code(request.unique_code)
+        if request.unique_code.strip() or idempotency_key is None
+        else None
+    )
     emarks = validate_emarks(request.emarks)
 
     payload: dict[str, Any] = {
@@ -414,9 +458,10 @@ def serialize_refund_request(request: RefundRequest) -> dict[str, Any]:
         "cardAmountForReturn": card_return,
         "cashAmountForReturn": cash_return,
         "prePaymentAmountForReturn": prepay_return,
-        "uniqueCode": unique_code,
         "returnItemList": return_items,
     }
+    if unique_code is not None:
+        payload["uniqueCode"] = unique_code
     if emarks:
         # HDM.TAX refund endpoint expects lowercase `emarks`.
         payload["emarks"] = emarks
@@ -434,9 +479,9 @@ def _resolve_receipt_status(
 ) -> ReceiptStatus:
     normalized = api_status.strip().lower() if api_status else ""
     if normalized:
-        if normalized in ("returned", "fully_returned", "refunded"):
+        if success and normalized in ("returned", "fully_returned", "refunded"):
             return ReceiptStatus.REFUNDED
-        if normalized in ("printed", "completed", "confirmed"):
+        if success and normalized in ("printed", "completed", "confirmed"):
             return ReceiptStatus.REFUNDED if is_refund else ReceiptStatus.CONFIRMED
         if normalized in ("unconfirmed", "pending", "pending_confirmation", "in_progress"):
             return ReceiptStatus.PENDING_CONFIRMATION

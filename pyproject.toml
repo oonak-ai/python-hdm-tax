@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oonak-hdm-tax"
-version = "1.0.2"
+version = "1.0.3"
 description = "Typed sync & async Python SDK for HDM.TAX - Armenian SRC (PEK) electronic fiscal receipts (e-HDM), refunds, status checks, and testing fakes."
 readme = "README.md"
 license = "MIT"

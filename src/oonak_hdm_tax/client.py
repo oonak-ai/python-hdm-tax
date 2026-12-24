@@ -13,6 +13,7 @@ from ._serialization import (
     build_headers,
     make_network_error_response,
     normalize_environment,
+    normalize_idempotency_key,
     normalize_language,
     parse_json_body,
     parse_receipt_response,
@@ -220,14 +221,20 @@ class HdmTaxClient(_BaseHdmTaxClient):
     def print_receipt(self, request: ReceiptRequest) -> ReceiptResponse:
         """Print a fiscal receipt via `POST /api/{sandbox/}hdm/print`."""
         language = normalize_language(request.language) or self._default_language
+        idempotency_key = normalize_idempotency_key(request.idempotency_key)
         payload = serialize_receipt_request(request)
-        return self._send("POST", "print", payload, language, is_refund=False)
+        return self._send(
+            "POST", "print", payload, language, is_refund=False, idempotency_key=idempotency_key
+        )
 
     def refund(self, request: RefundRequest) -> ReceiptResponse:
         """Issue a full or partial fiscal refund via `POST /api/{sandbox/}hdm/refund`."""
         language = normalize_language(request.language) or self._default_language
+        idempotency_key = normalize_idempotency_key(request.idempotency_key)
         payload = serialize_refund_request(request)
-        return self._send("POST", "refund", payload, language, is_refund=True)
+        return self._send(
+            "POST", "refund", payload, language, is_refund=True, idempotency_key=idempotency_key
+        )
 
     def get(self, hdm_id: int) -> ReceiptResponse:
         """Fetch an existing receipt by HDM.TAX ID via `GET /api/{sandbox/}hdm/{id}`."""
@@ -279,6 +286,7 @@ class HdmTaxClient(_BaseHdmTaxClient):
         language: HdmLanguage | None,
         *,
         is_refund: bool,
+        idempotency_key: str | None = None,
     ) -> ReceiptResponse:
         secrets = self._all_tokens()
         assert_valid_base_url(
@@ -294,7 +302,12 @@ class HdmTaxClient(_BaseHdmTaxClient):
             resp = self._client.request(
                 method,
                 url,
-                headers=build_headers(token, language, has_json_body=(method == "POST")),
+                headers=build_headers(
+                    token,
+                    language,
+                    has_json_body=(method == "POST"),
+                    idempotency_key=idempotency_key,
+                ),
                 json=(payload if payload is not None else {}) if method == "POST" else None,
                 timeout=self._timeout,
                 follow_redirects=False,
@@ -374,14 +387,20 @@ class AsyncHdmTaxClient(_BaseHdmTaxClient):
     async def print_receipt(self, request: ReceiptRequest) -> ReceiptResponse:
         """Print a fiscal receipt via `POST /api/{sandbox/}hdm/print`."""
         language = normalize_language(request.language) or self._default_language
+        idempotency_key = normalize_idempotency_key(request.idempotency_key)
         payload = serialize_receipt_request(request)
-        return await self._send("POST", "print", payload, language, is_refund=False)
+        return await self._send(
+            "POST", "print", payload, language, is_refund=False, idempotency_key=idempotency_key
+        )
 
     async def refund(self, request: RefundRequest) -> ReceiptResponse:
         """Issue a full or partial fiscal refund via `POST /api/{sandbox/}hdm/refund`."""
         language = normalize_language(request.language) or self._default_language
+        idempotency_key = normalize_idempotency_key(request.idempotency_key)
         payload = serialize_refund_request(request)
-        return await self._send("POST", "refund", payload, language, is_refund=True)
+        return await self._send(
+            "POST", "refund", payload, language, is_refund=True, idempotency_key=idempotency_key
+        )
 
     async def get(self, hdm_id: int) -> ReceiptResponse:
         """Fetch an existing receipt by HDM.TAX ID via `GET /api/{sandbox/}hdm/{id}`."""
@@ -433,6 +452,7 @@ class AsyncHdmTaxClient(_BaseHdmTaxClient):
         language: HdmLanguage | None,
         *,
         is_refund: bool,
+        idempotency_key: str | None = None,
     ) -> ReceiptResponse:
         secrets = self._all_tokens()
         assert_valid_base_url(
@@ -448,7 +468,12 @@ class AsyncHdmTaxClient(_BaseHdmTaxClient):
             resp = await self._client.request(
                 method,
                 url,
-                headers=build_headers(token, language, has_json_body=(method == "POST")),
+                headers=build_headers(
+                    token,
+                    language,
+                    has_json_body=(method == "POST"),
+                    idempotency_key=idempotency_key,
+                ),
                 json=(payload if payload is not None else {}) if method == "POST" else None,
                 timeout=self._timeout,
                 follow_redirects=False,
