@@ -9,6 +9,7 @@ from oonak_hdm_tax import (
     FakeHdmTaxClient,
     HdmEnvironment,
     HdmTaxClient,
+    HdmTaxConfigurationError,
     HdmTaxValidationError,
     HdmTokens,
     ReceiptItem,
@@ -16,6 +17,7 @@ from oonak_hdm_tax import (
     ReceiptStatus,
     RefundItem,
     RefundRequest,
+    redact_dict,
     redact_string,
 )
 from oonak_hdm_tax._serialization import parse_receipt_response
@@ -182,3 +184,107 @@ def test_idempotency_key_header_on_print_and_refund_allows_omitting_unique_code(
             client.print_receipt(
                 ReceiptRequest(idempotency_key="bad\r\nheader", card_amount=1000, items=(item,))
             )
+
+
+def test_strict_boolean_success_and_status_alignment() -> None:
+    str_success = parse_receipt_response(
+        200,
+        {"success": "false", "status": "printed", "hdm_id": 1},
+        HdmEnvironment.SANDBOX,
+        is_refund=False,
+        raw_body="",
+    )
+    assert str_success.success is False
+    assert str_success.status is ReceiptStatus.FAILED
+
+    int_success = parse_receipt_response(
+        200,
+        {"success": 1, "status": "printed", "hdm_id": 2},
+        HdmEnvironment.SANDBOX,
+        is_refund=False,
+        raw_body="",
+    )
+    assert int_success.success is False
+    assert int_success.status is ReceiptStatus.FAILED
+
+    pending_mismatch = parse_receipt_response(
+        200,
+        {"success": True, "status": "pending", "hdm_id": 3},
+        HdmEnvironment.SANDBOX,
+        is_refund=False,
+        raw_body="",
+    )
+    assert pending_mismatch.status is ReceiptStatus.PENDING_CONFIRMATION
+    assert pending_mismatch.success is False
+
+    failed_mismatch = parse_receipt_response(
+        200,
+        {"success": True, "status": "failed", "hdm_id": 4},
+        HdmEnvironment.SANDBOX,
+        is_refund=False,
+        raw_body="",
+    )
+    assert failed_mismatch.status is ReceiptStatus.FAILED
+    assert failed_mismatch.success is False
+
+
+def test_control_chars_checked_before_strip_and_redirects_disabled() -> None:
+    for bad_token in ("tok\n", "tok\r\n", "tok\t", "\ttok", "tok\x7f"):
+        with HdmTaxClient(sandbox_token=bad_token) as client:
+            conn = client.test_connection()
+            assert conn.ok is False
+            assert "control characters" in conn.message
+            with pytest.raises(HdmTaxConfigurationError):
+                client.get(1)
+
+    for bad_url in (
+        "https://hdm.tax\n",
+        "https://hdm.tax\t",
+        "https://@hdm.tax",
+        r"https://hdm.tax\evil",
+    ):
+        with (
+            HdmTaxClient(base_url=bad_url, sandbox_token="sb-tok") as client,
+            pytest.raises(HdmTaxConfigurationError),
+        ):
+            client.endpoint_url("print")
+
+    # Verify follow_redirects=False is passed even with a redirect-enabled httpx.Client.
+    def redirect_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "https://evil.example/steal"})
+
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(redirect_handler), follow_redirects=True
+        ) as http,
+        HdmTaxClient(sandbox_token="sb-tok", http_client=http) as client,
+    ):
+        res = client.get(1)
+        assert res.http_status == 302
+        assert res.success is False
+
+
+def test_expanded_redactor_masks_userinfo_query_bearer_basic_and_extra_keys() -> None:
+    sample = (
+        "https://alice:hunter2@hdm.tax/api?token=t1&password=p2&api_key=k3 "
+        "Bearer standalone_tok Basic dXNlcjpwYXNz"
+    )
+    redacted = redact_string(sample)
+    for leaked in ("alice", "hunter2", "t1", "p2", "k3", "standalone_tok", "dXNlcjpwYXNz"):
+        assert leaked not in redacted
+
+    redacted_dict = redact_dict(
+        {
+            "api_key": "k1",
+            "apikey": "k2",
+            "x-api-key": "k3",
+            "access_token": "at1",
+            "refresh_token": "rt1",
+            "client_secret": "cs1",
+            "private_key": "pk1",
+            "cookie": "sid=1",
+            "set-cookie": "sid=2",
+        }
+    )
+    for val in redacted_dict.values():
+        assert val == "[REDACTED]"

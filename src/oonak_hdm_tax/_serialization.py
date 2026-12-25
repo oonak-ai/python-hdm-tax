@@ -29,7 +29,7 @@ from .types import (
     RefundRequest,
 )
 
-USER_AGENT = "OonaTools-Python-HdmTax/1.0.3"
+USER_AGENT = "OonaTools-Python-HdmTax/1.0.4"
 DEFAULT_BASE_URL = "https://hdm.tax"
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -88,6 +88,11 @@ def assert_valid_base_url(
             "HDM.TAX base_url contains invalid control characters.",
             secrets,
         )
+    if "\\" in base_url:
+        raise HdmTaxError.invalid_configuration(
+            "HDM.TAX base_url must not contain backslashes.",
+            secrets,
+        )
 
     parsed = urlparse(base_url)
     scheme = parsed.scheme.lower()
@@ -100,6 +105,7 @@ def assert_valid_base_url(
     if (
         parsed.username is not None
         or parsed.password is not None
+        or "@" in base_url
         or parsed.query
         or parsed.fragment
         or "?" in base_url
@@ -595,21 +601,22 @@ def parse_receipt_response(
     raw_data = safe_body.get("data")
     data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
 
-    success = http_status == 200 and bool(safe_body.get("success"))
+    raw_success = http_status == 200 and safe_body.get("success") is True
     is_server_error = http_status >= 500
     auto_retry = bool(safe_body.get("auto_retry"))
     pending_flag = bool(safe_body.get("pending_confirmation")) or (
-        is_server_error and not success
+        is_server_error and not raw_success
     )
 
     api_status = safe_body.get("status") if isinstance(safe_body.get("status"), str) else None
     status = _resolve_receipt_status(
         api_status,
-        success=success,
+        success=raw_success,
         pending_confirmation=pending_flag,
         auto_retry=auto_retry,
         is_refund=is_refund,
     )
+    success = raw_success and status in (ReceiptStatus.CONFIRMED, ReceiptStatus.REFUNDED)
 
     hdm_id = _parse_optional_int(safe_body.get("hdm_id"))
 

@@ -11,30 +11,50 @@ REDACTED_PLACEHOLDER = "[REDACTED]"
 _SECRET_KEYS: frozenset[str] = frozenset(
     {
         "x-api-token",
+        "x-api-key",
         "api_token",
+        "api_key",
+        "apikey",
         "token",
         "tokens",
+        "access_token",
+        "refresh_token",
         "authorization",
         "password",
         "cert_password",
         "secret",
+        "client_secret",
+        "private_key",
+        "cookie",
+        "set-cookie",
     }
 )
 
+_URL_USERINFO_RE = re.compile(r"(https?://)([^/\s@]+)@", re.IGNORECASE)
 _HEADER_SECRET_RE = re.compile(
-    r"(X-Api-Token|Authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token|ApiKey)\s+)?([^\s,;\"']+)",
+    r"(X-Api-Token|X-Api-Key|Authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token|ApiKey)\s+)?([^\s,;\"'&]+)",
+    re.IGNORECASE,
+)
+_STANDALONE_AUTH_RE = re.compile(r"\b(Bearer|Basic)\s+([^\s,;\"'&]+)", re.IGNORECASE)
+_QUERY_SECRET_RE = re.compile(
+    r"(^|[?&\s;,])(token|password|passwd|api_key|apikey|api_token|access_token|refresh_token|client_secret|secret|private_key)=([^&#\s,\"';]+)",
     re.IGNORECASE,
 )
 
 
 def redact_string(text: str, secrets: Iterable[str] = ()) -> str:
-    """Mask known API tokens and auth headers inside a string."""
+    """Mask known API tokens, URL userinfo, auth headers, and secret query params."""
     result = text
     for secret in secrets:
+        if secret:
+            result = result.replace(secret, REDACTED_PLACEHOLDER)
         trimmed = secret.strip()
-        if trimmed:
+        if trimmed and trimmed != secret:
             result = result.replace(trimmed, REDACTED_PLACEHOLDER)
-    return _HEADER_SECRET_RE.sub(rf"\1: {REDACTED_PLACEHOLDER}", result)
+    result = _URL_USERINFO_RE.sub(rf"\1{REDACTED_PLACEHOLDER}@", result)
+    result = _HEADER_SECRET_RE.sub(rf"\1: {REDACTED_PLACEHOLDER}", result)
+    result = _STANDALONE_AUTH_RE.sub(rf"\1 {REDACTED_PLACEHOLDER}", result)
+    return _QUERY_SECRET_RE.sub(rf"\1\2={REDACTED_PLACEHOLDER}", result)
 
 
 def redact_value(value: Any, secrets: Iterable[str] = ()) -> Any:

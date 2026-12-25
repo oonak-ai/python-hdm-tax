@@ -55,14 +55,14 @@ class _BaseHdmTaxClient:
         timeout: float = 30.0,
         allow_insecure_http: bool = False,
     ) -> None:
-        self._base_url = base_url.strip().rstrip("/")
+        self._base_url = base_url.strip(" ").rstrip("/")
         self._environment = normalize_environment(environment)
         if tokens is not None:
-            sb = tokens.sandbox.strip()
-            lv = tokens.live.strip()
+            sb = tokens.sandbox.strip(" ")
+            lv = tokens.live.strip(" ")
         else:
-            sb = sandbox_token.strip()
-            lv = live_token.strip()
+            sb = sandbox_token.strip(" ")
+            lv = live_token.strip(" ")
         self._tokens = HdmTokens(sandbox=sb, live=lv)
         self._default_language = normalize_language(language) or HdmLanguage.HY
         self._timeout = _clamp_timeout(timeout)
